@@ -3,14 +3,22 @@
     "step": {
       "user": {
         "title": "Linear Integration",
-        "description": "Choose your authentication method",
-        "data": {
-          "auth_method": "Authentication Method"
+        "description": "Choose how to connect to Linear. A personal API key works in every workspace. OAuth uses this integration's built-in Linear OAuth app; if Linear shows \"Could not find OAuth client\", that app is not available in your workspace, so use an API key instead.",
+        "menu_options": {
+          "api_key": "Personal API key (recommended)",
+          "oauth": "OAuth (sign in with Linear)"
         }
       },
       "api_key": {
         "title": "Linear API Key",
-        "description": "Enter your Linear API token. You can create one at https://linear.app/settings/account/security/api-keys/new",
+        "description": "Enter your personal Linear API key. You can create one under Settings → Account → Security & access in Linear: {security_url}",
+        "data": {
+          "api_token": "API Token"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Re-authenticate Linear",
+        "description": "The stored Linear API key no longer works. It may have been revoked or deleted. Create a new personal API key under Settings → Account → Security & access in Linear ({security_url}) and enter it below.",
         "data": {
           "api_token": "API Token"
         }
@@ -23,7 +31,7 @@
         }
       },
       "team_states": {
-        "title": "Configure Team States",
+        "title": "Configure states for {team_name} ({team_number} of {team_count})",
         "description": "Configure which states should be considered todo items, and which states to use when completing or removing items for {team_name}.",
         "data": {
           "todo_states": "Todo States",
@@ -39,11 +47,21 @@
       "fetch_teams_failed": "Failed to fetch teams from Linear.",
       "no_teams_selected": "Please select at least one team.",
       "fetch_states_failed": "Failed to fetch workflow states from Linear.",
-      "required": "This field is required."
+      "required": "This field is required.",
+      "reauth_missing_teams": "This API key cannot access all teams configured for this entry. Use a key from the same Linear account and workspace."
     },
     "abort": {
       "already_configured": "This entry is already configured.",
-      "oauth_fetch_teams_failed": "Failed to fetch teams after OAuth authentication."
+      "oauth_fetch_teams_failed": "Failed to fetch teams after OAuth authentication. You can also set up the integration with a personal API key instead.",
+      "reauth_successful": "Re-authentication was successful.",
+      "reauth_oauth_not_supported": "Re-authenticating an OAuth entry is not supported yet. Remove this Linear entry and add it again, or set it up with a personal API key.",
+      "authorize_url_timeout": "Timeout generating the Linear authorization URL.",
+      "no_url_available": "No URL available. For information about this error, [check the help section]({docs_url}).",
+      "oauth_timeout": "Timeout while obtaining the access token from Linear. You can also set up the integration with a personal API key instead.",
+      "oauth_unauthorized": "Linear rejected the OAuth request while obtaining the access token. You can also set up the integration with a personal API key instead.",
+      "oauth_failed": "Error while obtaining the access token from Linear. You can also set up the integration with a personal API key instead.",
+      "oauth_error": "Received invalid token data from Linear. You can also set up the integration with a personal API key instead.",
+      "user_rejected_authorize": "Linear authorization was rejected: {error}. You can also set up the integration with a personal API key instead."
     }
   },
   "options": {
@@ -63,7 +81,7 @@
         }
       },
       "options_team_states": {
-        "title": "Configure Team States",
+        "title": "Configure states for {team_name} ({team_number} of {team_count})",
         "description": "Configure which states should be considered todo items, and which states to use when completing or removing items for {team_name}.",
         "data": {
           "todo_states": "Todo States",

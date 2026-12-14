@@ -64,12 +64,33 @@ class IntegrationBlueprintApiClient:
         api_token: str,
         session: aiohttp.ClientSession,
         token_refresh_callback: Callable[[], Awaitable[str]] | None = None,
+        *,
+        is_oauth_token: bool = False,
     ) -> None:
-        """Initialize Linear API Client."""
+        """
+        Initialize Linear API Client.
+
+        Args:
+            api_token: A personal API key or an OAuth2 access token
+            session: The aiohttp client session to use
+            token_refresh_callback: Called to obtain a new OAuth2 access token
+                after an authentication error
+            is_oauth_token: True if api_token is an OAuth2 access token.
+                Linear expects personal API keys as-is in the Authorization
+                header and OAuth2 access tokens prefixed with "Bearer".
+
+        """
         self._api_token = api_token
         self._session = session
         self._token_refresh_callback = token_refresh_callback
+        self._is_oauth_token = is_oauth_token
         self._refresh_lock = asyncio.Lock()
+
+    def _authorization_header(self, token: str) -> str:
+        """Return the Authorization header value for the given token."""
+        if self._is_oauth_token:
+            return f"Bearer {token}"
+        return token
 
     async def async_validate_token(self) -> None:
         """Validate the API token by making a simple query."""
@@ -583,7 +604,7 @@ class IntegrationBlueprintApiClient:
             url=LINEAR_GRAPHQL_ENDPOINT,
             data={"query": query, "variables": variables or {}},
             headers={
-                "Authorization": self._api_token,
+                "Authorization": self._authorization_header(self._api_token),
                 "Content-Type": "application/json",
             },
             retry_on_auth_error=True,
@@ -637,7 +658,9 @@ class IntegrationBlueprintApiClient:
                         # After acquiring the lock, check if another task
                         # already refreshed by retrying with the current token
                         retry_headers = dict(headers) if headers else {}
-                        retry_headers["Authorization"] = self._api_token
+                        retry_headers["Authorization"] = self._authorization_header(
+                            self._api_token
+                        )
                         response = await self._session.request(
                             method=method,
                             url=url,
@@ -663,7 +686,9 @@ class IntegrationBlueprintApiClient:
                                 new_token = await self._token_refresh_callback()
                                 self._api_token = new_token
                                 # Retry the request with the new token
-                                retry_headers["Authorization"] = new_token
+                                retry_headers["Authorization"] = (
+                                    self._authorization_header(new_token)
+                                )
                                 LOGGER.debug("Retrying request with refreshed token")
                                 response = await self._session.request(
                                     method=method,

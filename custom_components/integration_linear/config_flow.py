@@ -22,12 +22,14 @@ from .api import (
 from .const import CONF_API_TOKEN, CONF_TEAM_STATES, CONF_TEAMS, DOMAIN, LOGGER
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from logging import Logger
 
 # Hardcoded client_id for PKCE (no secret needed)
 LINEAR_CLIENT_ID = "c7e22e8ffc50ea46f48e3cfb8fe40175"
 LINEAR_AUTHORIZE_URL = "https://linear.app/oauth/authorize"
 LINEAR_TOKEN_URL = "https://api.linear.app/oauth/token"  # noqa: S105
+LINEAR_SECURITY_URL = "https://linear.app/settings/account/security"
 
 OAUTH_SCOPES = ["write"]
 
@@ -55,10 +57,10 @@ class BlueprintFlowHandler(AbstractOAuth2FlowHandler, domain=DOMAIN):
 
     @staticmethod
     def async_get_options_flow(
-        config_entry: config_entries.ConfigEntry,
+        config_entry: config_entries.ConfigEntry,  # noqa: ARG004
     ) -> config_entries.OptionsFlow:
         """Return the options flow handler."""
-        return LinearOptionsFlowHandler(config_entry)
+        return LinearOptionsFlowHandler()
 
 
     @property
@@ -96,8 +98,19 @@ class BlueprintFlowHandler(AbstractOAuth2FlowHandler, domain=DOMAIN):
         user_input: dict | None = None,  # noqa: ARG002
     ) -> config_entries.ConfigFlowResult:
         """Handle a flow initialized by the user."""
-        # Always use OAuth with our built-in PKCE implementation
-        # No need to configure credentials - client_id is hardcoded
+        # Let the user choose between a personal API key and OAuth.
+        # The built-in OAuth client is not available in every Linear
+        # workspace, so the API key must remain reachable.
+        return self.async_show_menu(
+            step_id="user",
+            menu_options=["api_key", "oauth"],
+        )
+
+    async def async_step_oauth(
+        self,
+        user_input: dict | None = None,  # noqa: ARG002
+    ) -> config_entries.ConfigFlowResult:
+        """Start OAuth with the built-in PKCE implementation."""
         return await self.async_step_pick_implementation()
 
     async def async_step_api_key(
@@ -125,6 +138,70 @@ class BlueprintFlowHandler(AbstractOAuth2FlowHandler, domain=DOMAIN):
 
         return self.async_show_form(
             step_id="api_key",
+            description_placeholders={"security_url": LINEAR_SECURITY_URL},
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_API_TOKEN): selector.TextSelector(
+                        selector.TextSelectorConfig(
+                            type=selector.TextSelectorType.PASSWORD,
+                        ),
+                    ),
+                },
+            ),
+            errors=_errors,
+        )
+
+    async def async_step_reauth(
+        self,
+        entry_data: Mapping[str, Any],
+    ) -> config_entries.ConfigFlowResult:
+        """Handle re-authentication when the stored credentials stop working."""
+        if CONF_API_TOKEN not in entry_data:
+            # Re-running OAuth for an existing entry is not implemented yet.
+            return self.async_abort(reason="reauth_oauth_not_supported")
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(
+        self,
+        user_input: dict | None = None,
+    ) -> config_entries.ConfigFlowResult:
+        """Ask for a new personal API key and update the existing entry."""
+        _errors: dict[str, str] = {}
+        reauth_entry = self._get_reauth_entry()
+
+        if user_input is not None:
+            api_token = user_input[CONF_API_TOKEN]
+            client = IntegrationBlueprintApiClient(
+                api_token=api_token,
+                session=async_create_clientsession(self.hass),
+            )
+            try:
+                teams = await client.async_get_teams()
+            except IntegrationBlueprintApiClientAuthenticationError as exception:
+                LOGGER.warning(exception)
+                _errors["base"] = "auth"
+            except IntegrationBlueprintApiClientCommunicationError as exception:
+                LOGGER.error(exception)
+                _errors["base"] = "connection"
+            except IntegrationBlueprintApiClientError as exception:
+                LOGGER.exception(exception)
+                _errors["base"] = "unknown"
+            else:
+                # Make sure the new key can still see the configured teams,
+                # e.g. it was not created in a different workspace.
+                accessible_teams = {team["id"] for team in teams}
+                configured_teams = set(reauth_entry.data.get(CONF_TEAMS, []))
+                if not configured_teams <= accessible_teams:
+                    _errors["base"] = "reauth_missing_teams"
+                else:
+                    return self.async_update_reload_and_abort(
+                        reauth_entry,
+                        data_updates={CONF_API_TOKEN: api_token},
+                    )
+
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            description_placeholders={"security_url": LINEAR_SECURITY_URL},
             data_schema=vol.Schema(
                 {
                     vol.Required(CONF_API_TOKEN): selector.TextSelector(
@@ -153,6 +230,7 @@ class BlueprintFlowHandler(AbstractOAuth2FlowHandler, domain=DOMAIN):
             client = IntegrationBlueprintApiClient(
                 api_token=access_token,
                 session=async_create_clientsession(self.hass),
+                is_oauth_token=True,
             )
             await client.async_validate_token()
             teams = await client.async_get_teams()
@@ -179,6 +257,7 @@ class BlueprintFlowHandler(AbstractOAuth2FlowHandler, domain=DOMAIN):
                 client = IntegrationBlueprintApiClient(
                     api_token=self._api_token,
                     session=async_create_clientsession(self.hass),
+                    is_oauth_token=self._oauth_data is not None,
                 )
                 self._teams = await client.async_get_teams()
             except IntegrationBlueprintApiClientError as exception:
@@ -230,6 +309,7 @@ class BlueprintFlowHandler(AbstractOAuth2FlowHandler, domain=DOMAIN):
         client = IntegrationBlueprintApiClient(
             api_token=self._api_token,
             session=async_create_clientsession(self.hass),
+            is_oauth_token=self._oauth_data is not None,
         )
 
         # Initialize if starting fresh
@@ -405,7 +485,11 @@ class BlueprintFlowHandler(AbstractOAuth2FlowHandler, domain=DOMAIN):
             step_id="team_states",
             data_schema=vol.Schema(schema_dict),
             errors=errors,
-            description_placeholders={"team_name": current_team_name},
+            description_placeholders={
+                "team_name": current_team_name,
+                "team_number": str(self._current_team_index + 1),
+                "team_count": str(len(self._selected_teams)),
+            },
         )
 
     async def _test_token(self, api_token: str) -> None:
@@ -420,9 +504,13 @@ class BlueprintFlowHandler(AbstractOAuth2FlowHandler, domain=DOMAIN):
 class LinearOptionsFlowHandler(config_entries.OptionsFlow):
     """Options flow handler for Linear Integration."""
 
-    def __init__(self, config_entry: config_entries.ConfigEntry) -> None:
-        """Initialize options flow."""
-        self.config_entry = config_entry
+    def __init__(self) -> None:
+        """
+        Initialize options flow.
+
+        Home Assistant provides self.config_entry after initialisation.
+        Assigning it explicitly is deprecated and fails from 2025.12.
+        """
         self._teams: list[dict[str, str]] = []
         self._api_token: str = ""
         self._selected_teams: list[str] = []
@@ -458,6 +546,7 @@ class LinearOptionsFlowHandler(config_entries.OptionsFlow):
                 client = IntegrationBlueprintApiClient(
                     api_token=self._api_token,
                     session=async_create_clientsession(self.hass),
+                    is_oauth_token=CONF_API_TOKEN not in entry.data,
                 )
                 self._teams = await client.async_get_teams()
             except IntegrationBlueprintApiClientError as exception:
@@ -514,6 +603,7 @@ class LinearOptionsFlowHandler(config_entries.OptionsFlow):
         client = IntegrationBlueprintApiClient(
             api_token=self._api_token,
             session=async_create_clientsession(self.hass),
+            is_oauth_token=CONF_API_TOKEN not in entry.data,
         )
 
         # Initialize if starting fresh
@@ -682,5 +772,9 @@ class LinearOptionsFlowHandler(config_entries.OptionsFlow):
             step_id="options_team_states",
             data_schema=vol.Schema(schema_dict),
             errors=errors,
-            description_placeholders={"team_name": current_team_name},
+            description_placeholders={
+                "team_name": current_team_name,
+                "team_number": str(self._current_team_index + 1),
+                "team_count": str(len(self._selected_teams)),
+            },
         )

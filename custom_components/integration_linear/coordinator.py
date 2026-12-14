@@ -57,6 +57,10 @@ class BlueprintDataUpdateCoordinator(DataUpdateCoordinator):
                             state_ids=todo_states,
                         )
                         team_data["todo"] = todo_issues
+                    except IntegrationBlueprintApiClientAuthenticationError:
+                        # Let authentication errors reach the outer handler,
+                        # which raises ConfigEntryAuthFailed and starts reauth.
+                        raise
                     except IntegrationBlueprintApiClientError as exception:
                         LOGGER.warning(
                             "Failed to fetch todo issues for team %s: %s",
@@ -73,6 +77,10 @@ class BlueprintDataUpdateCoordinator(DataUpdateCoordinator):
                             updated_since=updated_since,
                         )
                         team_data["completed"] = completed_issues
+                    except IntegrationBlueprintApiClientAuthenticationError:
+                        # Let authentication errors reach the outer handler,
+                        # which raises ConfigEntryAuthFailed and starts reauth.
+                        raise
                     except IntegrationBlueprintApiClientError as exception:
                         LOGGER.warning(
                             "Failed to fetch completed issues for team %s: %s",

@@ -48,20 +48,21 @@ If you prefer to install manually:
 
 ## Configuration
 
-### Getting Your Linear API Token
+### Getting Your Linear API Key
 
-1. Go to [Linear Settings](https://linear.app/settings/api)
-2. Navigate to **API** section
-3. Click **"Create API key"**
-4. Give it a name (e.g., "Home Assistant")
-5. Copy the generated API token (you'll only see it once!)
+1. In Linear, open **Settings** → **Account** → **Security & access** ([linear.app/settings/account/security](https://linear.app/settings/account/security))
+2. Under **Personal API keys**, create a new key
+3. Give it a name (e.g., "Home Assistant")
+4. Copy the generated key (you'll only see it once!)
 
 ### Setting Up the Integration
 
 1. In Home Assistant, go to **Settings** → **Devices & Services**
 2. Click **"Add Integration"**
 3. Search for **"Linear Integration"** and select it
-4. Enter your **Linear API Token**
+4. Choose how to connect:
+   - **Personal API key (recommended)**: enter the API key you created above. This works in every Linear workspace.
+   - **OAuth (sign in with Linear)**: sign in through Linear in your browser. This uses the integration's built-in Linear OAuth app. If Linear shows _"Could not find OAuth client with clientId …"_, that app is not available in your workspace. Close the setup dialog in Home Assistant and start again with an API key.
 5. Select the **teams** you want to integrate
 6. For each team, configure:
    - **Todo States**: Select one or more workflow states that represent active/incomplete issues
@@ -175,9 +176,9 @@ automation:
 
 ### Authentication Errors
 
-- Verify your API token is correct and hasn't expired
-- Check that the token has the necessary permissions in Linear
-- Try creating a new API token if issues persist
+- **"Could not find OAuth client with clientId …"** during setup: the built-in OAuth app is not available in your Linear workspace. Close the setup dialog and add the integration again, this time with a personal API key.
+- If your API key is revoked or deleted, Home Assistant shows a **re-authentication** request for the Linear entry. Open it and enter a new API key from the same Linear account. The key must have access to the teams you configured.
+- OAuth entries cannot be re-authenticated yet. Remove the entry and add it again, or switch to an API key.
 
 ### Issues Not Syncing
 

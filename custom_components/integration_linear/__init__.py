@@ -162,11 +162,6 @@ async def async_setup_entry(
     entry: IntegrationBlueprintConfigEntry,
 ) -> bool:
     """Set up this integration using UI."""
-    # Unload platforms first if they exist (for reload scenarios)
-    # Only attempt to unload if the entry was previously set up
-    if hasattr(entry, "runtime_data") and entry.runtime_data is not None:
-        await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
-
     # Get API token - either from OAuth or from config entry data
     api_token: str
     token_refresh_callback = None
@@ -200,6 +195,7 @@ async def async_setup_entry(
             api_token=api_token,
             session=async_get_clientsession(hass),
             token_refresh_callback=token_refresh_callback,
+            is_oauth_token=CONF_API_TOKEN not in entry.data,
         ),
         integration=async_get_loaded_integration(hass, entry.domain),
         coordinator=coordinator,
